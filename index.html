@@ -56,6 +56,11 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid v
 .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .form{display:flex;flex-direction:column;gap:10px}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
+.days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.days .wd{text-align:center;font-size:11px;color:var(--muted)}
+.days button{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:8px;padding:7px 0;font-size:13px;position:relative}
+.days button.on{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.days button.dot::after{content:'';position:absolute;bottom:3px;left:50%;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:#E7B055}
 .chip{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:5px 12px;font-size:13px}
 .btn{font-weight:600;border:0;border-radius:10px;padding:12px;background:var(--accent);color:var(--on-accent)}
 .btn.ghost{background:transparent;color:var(--accent);border:1px solid var(--accent)}
@@ -118,11 +123,16 @@ td.hit{color:var(--gold);font-weight:600}
     <div class="stats">
       <div class="stat"><b class="num" id="sGross">0</b><small>فوق الهدف</small></div>
       <div class="stat"><b class="num" id="sDays">0</b><small>أيام دوام</small></div>
-      <div class="stat"><b class="num" id="sCases">0</b><small>حالات</small></div>
+      <div class="stat"><b class="num" id="sCases">0</b><small id="sCasesSub">حالات</small></div>
     </div>
     <div class="pay" id="pay"></div>
     <div class="estnote" id="estNote"></div>
     <div class="insnote" id="insNote"></div>
+  </div>
+  <div class="card">
+    <div class="top" style="margin-bottom:8px"><h2 style="margin:0">دوامي</h2><button class="mini" id="todayBtn" type="button">داومت اليوم</button></div>
+    <div class="days" id="days"></div>
+    <p class="note" style="margin:8px 0 0">اكبس على كل يوم داومته (حتى لو ما إجا مرضى). اكبس مرة ثانية لتشيله. النقطة الذهبية = يوم فيه حالات.</p>
   </div>
   <div class="card">
     <h2 id="formTitle">سجّل حالة</h2>
@@ -246,7 +256,7 @@ import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager
 import { firebaseConfig } from './config.js';
 import * as L from './logic.js';
 
-const VERSION = '6';
+const VERSION = '7';
 // ?demo = no sign-in, made-up data kept only in memory (for testing on the laptop).
 const DEMO = new URLSearchParams(location.search).has('demo');
 const MONTHS = ['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
@@ -299,7 +309,9 @@ function renderMonth() {
   if (!UI.loaded) { st.textContent = 'جاري التحميل…'; st.className = 'status'; }
   else if (c.over > 0) { st.textContent = 'تعدّيت الهدف بـ ' + fmt0(c.over) + ' AED'; st.className = 'status over'; }
   else { st.textContent = 'باقيلك ' + fmt0(c.remaining) + ' AED لتبلّش العمولة'; st.className = 'status'; }
-  $('sGross').textContent = fmt0(c.over); $('sDays').textContent = c.days; $('sCases').textContent = c.cases;
+  $('sGross').textContent = fmt0(c.over); $('sDays').textContent = attendCount(); $('sCases').textContent = c.cases;
+  $('sCasesSub').textContent = 'حالات (بـ ' + c.days + ' أيام)';
+  renderDays();
   $('pay').innerHTML = c.over > 0
     ? `فوق الهدف ${fmt0(c.over)} − مختبر ${fmt0(c.labAbove)} = <b class="num">${fmt0(c.base)}</b><br>عمولتك ${fmt(s.percent)}%: <b class="num">${fmt0(c.comm)} AED</b><br>معاشك المتوقع: <b class="num">${fmt0(c.pay)} AED</b> = راتب ${fmt0(s.salary)} + عمولة`
     : `لسا ما في عمولة: بتبلّش بعد ${fmt0(s.target)} من شغلك.<br>معاشك لحد هلأ: <b class="num">${fmt0(s.salary)} AED</b> راتب أساسي`;
@@ -343,6 +355,21 @@ function renderMonth() {
   df.textContent = t; df.className = cls;
 }
 
+const attend = () => DB.meta.attend || {};
+const attendCount = () => { const a = attend(); return Object.keys(a).filter(k => a[k] && L.monthOf(k) === UI.month).length; };
+function renderDays() {
+  const [y, m] = UI.month.split('-').map(Number), n = new Date(y, m, 0).getDate(), first = new Date(y, m - 1, 1).getDay();
+  const a = attend(), withCases = new Set(monthList().map(e => e.date));
+  let h = ['ح', 'ن', 'ث', 'ر', 'خ', 'ج', 'س'].map(d => `<span class="wd">${d}</span>`).join('') + '<span></span>'.repeat(first);
+  for (let d = 1; d <= n; d++) {
+    const ds = UI.month + '-' + pad(d);
+    h += `<button type="button" data-day="${ds}" class="${a[ds] ? 'on' : ''}${withCases.has(ds) ? ' dot' : ''}">${d}</button>`;
+  }
+  $('days').innerHTML = h;
+  const t = today(); $('todayBtn').hidden = L.monthOf(t) !== UI.month;
+  $('todayBtn').textContent = a[t] ? 'داومت اليوم ✓' : 'داومت اليوم';
+}
+const toggleDay = d => store.putMeta({ attend: { [d]: !attend()[d] } });
 function insTxt(e) {
   const st = L.insState(e); if (!st) return '';
   if (st === 'pending') return 'تأمين: لسا ما دفع';
@@ -457,6 +484,8 @@ $('list').addEventListener('click', ev => {
     else { UI.armed = id; renderMonth(); setTimeout(() => { if (UI.armed === id) { UI.armed = null; renderMonth(); } }, 4000); }
   }
 });
+$('days').addEventListener('click', ev => { const b = ev.target.closest('[data-day]'); if (b) toggleDay(b.dataset.day); });
+$('todayBtn').onclick = () => toggleDay(today());
 $('insList').addEventListener('click', ev => {
   const ed = ev.target.closest('[data-edit]'), pd = ev.target.closest('[data-paid]');
   if (ed) startEdit(DB.entries[ed.dataset.edit]);
@@ -484,7 +513,7 @@ $('sSave').onclick = () => {
 function summary() {
   const s = S(), list = monthList().sort((a, b) => a.date.localeCompare(b.date) || (a.created || '').localeCompare(b.created || '')), c = L.calcMonth(Object.values(DB.entries), UI.month, s);
   const pi = L.pendingIns(Object.values(DB.entries));
-  const out = ['ملخص شغلي — ' + label(UI.month), 'أيام الدوام: ' + c.days, 'عدد الحالات: ' + c.cases, 'شغلي الكامل هالشهر: ' + fmt(c.work) + ' AED',
+  const out = ['ملخص شغلي — ' + label(UI.month), 'أيام الدوام: ' + attendCount(), 'أيام فيها حالات: ' + c.days, 'عدد الحالات: ' + c.cases, 'شغلي الكامل هالشهر: ' + fmt(c.work) + ' AED',
     'المحسوب للعمولة (كاش + تأمين انقبض): ' + fmt(c.gross) + ' AED' + (c.insIn ? ' (منها تأمين ' + fmt(c.insIn) + ')' : ''),
     'تأمين لسا ما دفع (كل الشهور): ' + fmt(pi.total) + ' AED',
     'الهدف: ' + fmt(s.target) + ' AED', c.over > 0 ? 'فوق الهدف: ' + fmt(c.over) + ' AED' : 'باقي للهدف: ' + fmt(c.remaining) + ' AED',
