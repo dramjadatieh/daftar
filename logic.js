@@ -18,6 +18,11 @@ export const settingsOf = s => {
   return o;
 };
 export const monthOf = d => String(d || '').slice(0, 7);
+// Pay periods that join months (his clinic, 10-12-2026): he started 20-11-2026 and got nothing for November, so
+// 20-11 to 31-12-2026 is ONE period (one 20,000 target). From January 2027 every month is its own period.
+export const PERIODS = { '2026-11': '2026-12' };
+export const periodKey = ym => PERIODS[ym] || ym;
+export const periodMonths = ym => { const k = periodKey(ym); return [...new Set([...Object.keys(PERIODS).filter(m => PERIODS[m] === k), k])].sort(); };
 export const isIns = e => e && e.pay === 'ins';
 export const insState = e => !isIns(e) ? null : (e.insStatus === 'paid' && e.paidDate) ? 'paid' : e.insStatus === 'rejected' ? 'rejected' : 'pending';
 
@@ -26,10 +31,11 @@ export function labOf(e, s) {
   return { v: num(e.lab) || 0, est: false };
 }
 
-// What a case adds to month <ym>'s eligible income: { amt, when } or null.
+// What a case adds to the pay period of month <ym>: { amt, when } or null.
 export function counted(e, ym) {
-  if (!isIns(e)) return monthOf(e.date) === ym ? { amt: num(e.amount) || 0, when: e.date } : null;
-  if (insState(e) !== 'paid' || monthOf(e.paidDate) !== ym) return null;
+  const ms = periodMonths(ym);
+  if (!isIns(e)) return ms.includes(monthOf(e.date)) ? { amt: num(e.amount) || 0, when: e.date } : null;
+  if (insState(e) !== 'paid' || !ms.includes(monthOf(e.paidDate))) return null;
   const pa = num(e.paidAmount);
   return { amt: pa === null ? (num(e.amount) || 0) : pa, when: e.paidDate };
 }
@@ -43,7 +49,7 @@ export function payFor(gross, labAbove, s) {
   return { gross, over, labAbove: lab, base, comm, pay: s.salary + comm, remaining: Math.max(0, s.target - gross) };
 }
 
-// entries = ALL his cases (any month); ym = 'YYYY-MM'.
+// entries = ALL his cases (any month); ym = 'YYYY-MM' (any month of the pay period).
 export function calcMonth(entries, ym, s) {
   const items = [];
   for (const e of entries) { const c = counted(e, ym); if (c) items.push({ e, amt: c.amt, when: c.when }); }
@@ -63,10 +69,10 @@ export function calcMonth(entries, ym, s) {
       if (l.est) { labEst += part; estCases++; }
     }
   }
-  const done = entries.filter(e => monthOf(e.date) === ym);
+  const months = periodMonths(ym), done = entries.filter(e => months.includes(monthOf(e.date)));
   const work = done.reduce((t, e) => t + (num(e.amount) || 0), 0);
   const insWaitThis = done.filter(e => insState(e) === 'pending').reduce((t, e) => t + (num(e.amount) || 0), 0);
-  return Object.assign({ days: new Set(done.map(e => e.date)).size, cases: done.length, work, insWaitThis,
+  return Object.assign({ months, days: new Set(done.map(e => e.date)).size, cases: done.length, work, insWaitThis,
     insIn, insInCases, labEst, estCases, frac }, payFor(gross, labAbove, s));
 }
 

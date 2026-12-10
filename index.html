@@ -130,7 +130,7 @@ td.hit{color:var(--gold);font-weight:600}
     <div class="insnote" id="insNote"></div>
   </div>
   <div class="card">
-    <div class="top" style="margin-bottom:8px"><h2 style="margin:0">دوامي</h2><button class="mini" id="todayBtn" type="button">داومت اليوم</button></div>
+    <div class="top" style="margin-bottom:8px"><h2 style="margin:0" id="daysTitle">دوامي</h2><button class="mini" id="todayBtn" type="button">داومت اليوم</button></div>
     <div class="days" id="days"></div>
     <p class="note" style="margin:8px 0 0">اكبس على كل يوم داومته (حتى لو ما إجا مرضى). اكبس مرة ثانية لتشيله. النقطة الذهبية = يوم فيه حالات.</p>
   </div>
@@ -256,7 +256,7 @@ import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager
 import { firebaseConfig } from './config.js';
 import * as L from './logic.js';
 
-const VERSION = '7';
+const VERSION = '8';
 // ?demo = no sign-in, made-up data kept only in memory (for testing on the laptop).
 const DEMO = new URLSearchParams(location.search).has('demo');
 const MONTHS = ['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
@@ -297,11 +297,12 @@ function syncTxt() {
 /* ---------- views ---------- */
 const label = ym => { const [y, m] = ym.split('-'); return MONTHS[Number(m) - 1] + ' ' + y; };
 const dayLabel = d => { const [y, m, dd] = d.split('-').map(Number); return WD[new Date(y, m - 1, dd).getDay()] + ' ' + dd + ' ' + MONTHS[m - 1]; };
-const monthList = () => Object.values(DB.entries).filter(e => L.monthOf(e.date) === UI.month);
+const monthList = () => { const ms = L.periodMonths(UI.month); return Object.values(DB.entries).filter(e => ms.includes(L.monthOf(e.date))); };
+const periodLabel = ym => { const ms = L.periodMonths(ym); return ms.length < 2 ? label(ym) : ms.map(m => MONTHS[Number(m.slice(5)) - 1]).join(' + ') + ' ' + ms[ms.length - 1].slice(0, 4); };
 
 function renderMonth() {
   const s = S(), list = monthList(), c = L.calcMonth(Object.values(DB.entries), UI.month, s);
-  $('mLabel').textContent = label(UI.month);
+  $('mLabel').textContent = periodLabel(UI.month);
   $('net').textContent = fmt0(c.gross); $('tgt').textContent = fmt0(s.target);
   const p = s.target > 0 ? Math.min(100, Math.max(0, c.gross / s.target * 100)) : 0;
   $('barFill').style.width = p + '%'; $('bar').classList.toggle('over', c.over > 0);
@@ -356,10 +357,11 @@ function renderMonth() {
 }
 
 const attend = () => DB.meta.attend || {};
-const attendCount = () => { const a = attend(); return Object.keys(a).filter(k => a[k] && L.monthOf(k) === UI.month).length; };
+const attendCount = () => { const a = attend(), ms = L.periodMonths(UI.month); return Object.keys(a).filter(k => a[k] && ms.includes(L.monthOf(k))).length; };
 function renderDays() {
   const [y, m] = UI.month.split('-').map(Number), n = new Date(y, m, 0).getDate(), first = new Date(y, m - 1, 1).getDay();
-  const a = attend(), withCases = new Set(monthList().map(e => e.date));
+  const a = attend(), withCases = new Set(Object.values(DB.entries).map(e => e.date));
+  $('daysTitle').textContent = 'دوامي — ' + label(UI.month);
   let h = ['ح', 'ن', 'ث', 'ر', 'خ', 'ج', 'س'].map(d => `<span class="wd">${d}</span>`).join('') + '<span></span>'.repeat(first);
   for (let d = 1; d <= n; d++) {
     const ds = UI.month + '-' + pad(d);
@@ -513,7 +515,7 @@ $('sSave').onclick = () => {
 function summary() {
   const s = S(), list = monthList().sort((a, b) => a.date.localeCompare(b.date) || (a.created || '').localeCompare(b.created || '')), c = L.calcMonth(Object.values(DB.entries), UI.month, s);
   const pi = L.pendingIns(Object.values(DB.entries));
-  const out = ['ملخص شغلي — ' + label(UI.month), 'أيام الدوام: ' + attendCount(), 'أيام فيها حالات: ' + c.days, 'عدد الحالات: ' + c.cases, 'شغلي الكامل هالشهر: ' + fmt(c.work) + ' AED',
+  const out = ['ملخص شغلي — ' + periodLabel(UI.month), 'أيام الدوام: ' + attendCount(), 'أيام فيها حالات: ' + c.days, 'عدد الحالات: ' + c.cases, 'شغلي الكامل هالشهر: ' + fmt(c.work) + ' AED',
     'المحسوب للعمولة (كاش + تأمين انقبض): ' + fmt(c.gross) + ' AED' + (c.insIn ? ' (منها تأمين ' + fmt(c.insIn) + ')' : ''),
     'تأمين لسا ما دفع (كل الشهور): ' + fmt(pi.total) + ' AED',
     'الهدف: ' + fmt(s.target) + ' AED', c.over > 0 ? 'فوق الهدف: ' + fmt(c.over) + ' AED' : 'باقي للهدف: ' + fmt(c.remaining) + ' AED',
