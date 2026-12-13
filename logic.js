@@ -9,7 +9,7 @@
 //    paidAmount (default = amount). Pending or rejected insurance counts nowhere. Cash cases count in their own month.
 // Clinic (24-11): no materials deduction once he reaches the target, only the lab. Lab: PFM 80, zirconia 150.
 // An empty lab field = no lab (0). estPct is only the default lab % for the scenarios tab.
-export const DEF = { target: 20000, percent: 30, salary: 5000, estPct: 5, labPfm: 80, labZr: 150 };
+export const DEF = { target: 20000, percent: 30, salary: 5000, estPct: 5, labPfm: 80, labZr: 150, dailyTarget: 22000 };
 
 export const num = v => (v === null || v === undefined || v === '' || isNaN(Number(v))) ? null : Number(v);
 export const settingsOf = s => {
@@ -74,6 +74,16 @@ export function calcMonth(entries, ym, s) {
   const insWaitThis = done.filter(e => insState(e) === 'pending').reduce((t, e) => t + (num(e.amount) || 0), 0);
   return Object.assign({ months, days: new Set(done.map(e => e.date)).size, cases: done.length, work, insWaitThis,
     insIn, insInCases, labEst, estCases, frac }, payFor(gross, labAbove, s));
+}
+
+// "How much a day to reach <target>?"  from = first day still to work (YYYY-MM-DD), ym = any month of the pay period.
+// One day off a week, not a fixed weekday, so work days = calendar days x 6/7. null = the period is over.
+export function dailyNeed(target, gross, from, ym) {
+  const last = periodMonths(ym).slice(-1)[0], [y, m] = last.split('-').map(Number), [fy, fm, fd] = from.split('-').map(Number);
+  const cal = Math.round((Date.UTC(y, m, 0) - Date.UTC(fy, fm - 1, fd)) / 864e5) + 1;
+  if (cal < 1) return null;
+  const workDays = Math.max(1, Math.round(cal * 6 / 7)), left = Math.max(0, target - gross);
+  return { workDays, left, perDay: left / workDays };
 }
 
 // All insurance still waiting for the insurer, oldest first.

@@ -129,6 +129,11 @@ td.hit{color:var(--gold);font-weight:600}
     <div class="estnote" id="estNote"></div>
     <div class="insnote" id="insNote"></div>
   </div>
+  <div class="card" id="goalCard" hidden>
+    <h2>كم بدي باليوم؟</h2>
+    <label for="gT">التارجت AED</label><input type="number" id="gT" inputmode="decimal" min="0" step="any">
+    <div class="res" id="gRes"></div>
+  </div>
   <div class="card">
     <div class="top" style="margin-bottom:8px"><h2 style="margin:0" id="daysTitle">دوامي</h2><button class="mini" id="todayBtn" type="button">داومت اليوم</button></div>
     <div class="days" id="days"></div>
@@ -256,7 +261,7 @@ import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager
 import { firebaseConfig } from './config.js';
 import * as L from './logic.js';
 
-const VERSION = '8';
+const VERSION = '9';
 // ?demo = no sign-in, made-up data kept only in memory (for testing on the laptop).
 const DEMO = new URLSearchParams(location.search).has('demo');
 const MONTHS = ['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
@@ -312,7 +317,7 @@ function renderMonth() {
   else { st.textContent = 'باقيلك ' + fmt0(c.remaining) + ' AED لتبلّش العمولة'; st.className = 'status'; }
   $('sGross').textContent = fmt0(c.over); $('sDays').textContent = attendCount(); $('sCases').textContent = c.cases;
   $('sCasesSub').textContent = 'حالات (بـ ' + c.days + ' أيام)';
-  renderDays();
+  renderDays(); renderGoal(c);
   $('pay').innerHTML = c.over > 0
     ? `فوق الهدف ${fmt0(c.over)} − مختبر ${fmt0(c.labAbove)} = <b class="num">${fmt0(c.base)}</b><br>عمولتك ${fmt(s.percent)}%: <b class="num">${fmt0(c.comm)} AED</b><br>معاشك المتوقع: <b class="num">${fmt0(c.pay)} AED</b> = راتب ${fmt0(s.salary)} + عمولة`
     : `لسا ما في عمولة: بتبلّش بعد ${fmt0(s.target)} من شغلك.<br>معاشك لحد هلأ: <b class="num">${fmt0(s.salary)} AED</b> راتب أساسي`;
@@ -370,6 +375,23 @@ function renderDays() {
   $('days').innerHTML = h;
   const t = today(); $('todayBtn').hidden = L.monthOf(t) !== UI.month;
   $('todayBtn').textContent = a[t] ? 'داومت اليوم ✓' : 'داومت اليوم';
+}
+function renderGoal(c) {
+  // Only for the pay period we are in. Today still counts as a day to work until a case is recorded on it.
+  const t = today(), inPeriod = L.periodKey(L.monthOf(t)) === L.periodKey(UI.month);
+  $('goalCard').hidden = !inPeriod; if (!inPeriod) return;
+  if (document.activeElement !== $('gT') && !gTimer) $('gT').value = S().dailyTarget;
+  const target = L.num($('gT').value) || 0, from = new Date(t + 'T12:00');
+  if (Object.values(DB.entries).some(e => e.date === t)) from.setDate(from.getDate() + 1);
+  const g = L.dailyNeed(target, c.gross, from.getFullYear() + '-' + pad(from.getMonth() + 1) + '-' + pad(from.getDate()), UI.month);
+  const a = attend(), ms = L.periodMonths(UI.month); // days he ticked, plus days with a case he forgot to tick
+  const worked = new Set([...Object.keys(a).filter(k => a[k] && ms.includes(L.monthOf(k))), ...monthList().map(e => e.date)]).size, avg = worked ? c.gross / worked : 0;
+  $('gRes').innerHTML = c.gross >= target ? '<span>وصلت التارجت ✓</span><span></span>'
+    : !g ? `<span>خلصت الفترة، ضايل</span><span class="num tot">${fmt0(target - c.gross)} AED</span>`
+    : `<span>لازم باليوم</span><span class="num tot">${fmt0(g.perDay)} AED</span>
+      <span>معدّلك هلأ باليوم</span><span class="num">${fmt0(avg)}</span>
+      <span>ضايل للتارجت</span><span class="num">${fmt0(g.left)}</span>
+      <span>أيام دوام ضايلة (أوف يوم بالأسبوع)</span><span class="num">${g.workDays}</span>`;
 }
 const toggleDay = d => store.putMeta({ attend: { [d]: !attend()[d] } });
 function insTxt(e) {
@@ -499,6 +521,12 @@ $('insList').addEventListener('click', ev => {
 function shift(n) { const [y, m] = UI.month.split('-').map(Number); const d = new Date(y, m - 1 + n, 1); UI.month = d.getFullYear() + '-' + pad(d.getMonth() + 1); UI.armed = null; renderMonth(); }
 $('prevM').onclick = () => shift(-1); $('nextM').onclick = () => shift(1);
 
+let gTimer = null; // a typed target not saved yet
+$('gT').addEventListener('input', () => {
+  clearTimeout(gTimer); gTimer = null; const v = L.num($('gT').value);
+  if (v > 0) gTimer = setTimeout(() => { gTimer = null; store.putMeta({ settings: { dailyTarget: v } }); }, 800);
+  renderMonth();
+});
 let cT = null;
 for (const [id, k] of [['cTotal', 'clinicTotal'], ['cLab', 'clinicLab']]) $(id).addEventListener('input', () => {
   clearTimeout(cT); const ym = UI.month;
