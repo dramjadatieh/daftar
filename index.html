@@ -261,7 +261,7 @@ import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager
 import { firebaseConfig } from './config.js';
 import * as L from './logic.js';
 
-const VERSION = '9';
+const VERSION = '10';
 // ?demo = no sign-in, made-up data kept only in memory (for testing on the laptop).
 const DEMO = new URLSearchParams(location.search).has('demo');
 const MONTHS = ['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
@@ -386,10 +386,12 @@ function renderGoal(c) {
   const g = L.dailyNeed(target, c.gross, from.getFullYear() + '-' + pad(from.getMonth() + 1) + '-' + pad(from.getDate()), UI.month);
   const a = attend(), ms = L.periodMonths(UI.month); // days he ticked, plus days with a case he forgot to tick
   const worked = new Set([...Object.keys(a).filter(k => a[k] && ms.includes(L.monthOf(k))), ...monthList().map(e => e.date)]).size, avg = worked ? c.gross / worked : 0;
+  const avgIns = worked ? (c.gross + c.insWaitThis) / worked : 0; // as if the insurance still waiting were paid (rejected stays out)
   $('gRes').innerHTML = c.gross >= target ? '<span>وصلت التارجت ✓</span><span></span>'
     : !g ? `<span>خلصت الفترة، ضايل</span><span class="num tot">${fmt0(target - c.gross)} AED</span>`
     : `<span>لازم باليوم</span><span class="num tot">${fmt0(g.perDay)} AED</span>
       <span>معدّلك هلأ باليوم</span><span class="num">${fmt0(avg)}</span>
+      <span>معدّلك مع التأمينات (كأنها اندفعت)</span><span class="num">${fmt0(avgIns)}</span>
       <span>ضايل للتارجت</span><span class="num">${fmt0(g.left)}</span>
       <span>أيام دوام ضايلة (أوف يوم بالأسبوع)</span><span class="num">${g.workDays}</span>`;
 }
