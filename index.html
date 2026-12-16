@@ -261,7 +261,7 @@ import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager
 import { firebaseConfig } from './config.js';
 import * as L from './logic.js';
 
-const VERSION = '11';
+const VERSION = '12';
 // ?demo = no sign-in, made-up data kept only in memory (for testing on the laptop).
 const DEMO = new URLSearchParams(location.search).has('demo');
 const MONTHS = ['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
@@ -345,9 +345,9 @@ function renderMonth() {
         }).join('') + '</div>';
     }).join('');
 
-  const mo = (DB.meta.months || {})[UI.month] || {};
-  for (const [id, k] of [['cTotal', 'clinicTotal'], ['cLab', 'clinicLab']]) if (document.activeElement !== $(id)) $(id).value = L.num(mo[k]) ?? '';
-  const df = $('diff'), ct = L.num(mo.clinicTotal), cl = L.num(mo.clinicLab);
+  const cv = k => L.clinicVal(DB.meta.months, UI.month, k);
+  for (const [id, k] of [['cTotal', 'clinicTotal'], ['cLab', 'clinicLab']]) if (document.activeElement !== $(id) && !cT[k]) $(id).value = cv(k) ?? '';
+  const df = $('diff'), ct = cv('clinicTotal'), cl = cv('clinicLab');
   let t = '', cls = 'diff';
   if (ct !== null) {
     const d = c.gross - ct;
@@ -377,14 +377,14 @@ function renderDays() {
   $('todayBtn').textContent = a[t] ? 'داومت اليوم ✓' : 'داومت اليوم';
 }
 function renderGoal(c) {
-  // Only for the pay period we are in. Today still counts as a day to work until a case is recorded on it.
+  // Only for the pay period we are in. Today counts as a day to work until it is over, so each case
+  // recorded today lowers the number at once (before, the first case of the day could make it go up).
   const t = today(), inPeriod = L.periodKey(L.monthOf(t)) === L.periodKey(UI.month);
-  $('goalCard').hidden = !inPeriod; if (!inPeriod) return;
+  $('goalCard').hidden = !inPeriod || !UI.loaded; if ($('goalCard').hidden) return;
   if (document.activeElement !== $('gT') && !gTimer) $('gT').value = S().dailyTarget;
-  const target = L.num($('gT').value) || 0, from = new Date(t + 'T12:00');
-  if (Object.values(DB.entries).some(e => e.date === t)) from.setDate(from.getDate() + 1);
-  const fromS = from.getFullYear() + '-' + pad(from.getMonth() + 1) + '-' + pad(from.getDate());
-  const g = L.dailyNeed(target, c.gross, fromS, UI.month), gi = L.dailyNeed(target, c.gross + c.insWaitThis, fromS, UI.month); // gi = as if the waiting insurance were paid
+  const target = L.num($('gT').value) || 0;
+  if (target <= 0) { $('gRes').innerHTML = '<span>اكتب التارجت</span><span></span>'; return; }
+  const g = L.dailyNeed(target, c.gross, t, UI.month), gi = L.dailyNeed(target, c.gross + c.insWaitThis, t, UI.month); // gi = as if the waiting insurance were paid
   const a = attend(), ms = L.periodMonths(UI.month); // days he ticked, plus days with a case he forgot to tick
   const worked = new Set([...Object.keys(a).filter(k => a[k] && ms.includes(L.monthOf(k))), ...monthList().map(e => e.date)]).size, avg = worked ? c.gross / worked : 0;
   const avgIns = worked ? (c.gross + c.insWaitThis) / worked : 0; // as if the insurance still waiting were paid (rejected stays out)
@@ -447,6 +447,17 @@ function render() { renderMonth(); renderIns(); renderSc(); }
 TX.forEach(t => { const b = document.createElement('button'); b.type = 'button'; b.className = 'chip'; b.textContent = t;
   b.onclick = () => { const v = $('fTx').value.trim(); $('fTx').value = v ? v + ' + ' + t : t; }; $('chips').appendChild(b); });
 $('fDate').value = today();
+let dayNow = today(), dateBeforeEdit = null;
+// The app can stay open for days on the phone: on a new day move the form, the month and the numbers to it, so a case
+// is never recorded on an old day by mistake.
+function newDay() {
+  const t = today(); if (t === dayNow) return;
+  if (UI.editing) dateBeforeEdit = t; else $('fDate').value = t;
+  if (UI.month === L.monthOf(dayNow)) UI.month = L.monthOf(t);
+  dayNow = t; render();
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) newDay(); });
+window.addEventListener('focus', newDay); setInterval(newDay, 30000);
 function labChips() {
   const s = S(), box = $('labChips'); box.innerHTML = '';
   for (const [t, v] of [['PFM ' + fmt(s.labPfm), s.labPfm], ['زركون ' + fmt(s.labZr), s.labZr], ['مسح', null]]) {
@@ -465,6 +476,7 @@ $('tabs').addEventListener('click', e => {
 });
 
 function startEdit(e) {
+  if (!UI.editing) dateBeforeEdit = $('fDate').value;
   UI.editing = e.id; $('formTitle').textContent = 'عدّل الحالة'; $('fSave').textContent = 'احفظ التعديل'; $('fCancel').hidden = false;
   $('fDate').value = e.date; $('fAmt').value = e.amount; $('fTx').value = e.treatment || ''; $('fPt').value = e.patient || '';
   $('fLab').value = L.num(e.lab) ?? ''; $('fNote').value = e.note || '';
@@ -479,8 +491,9 @@ function insUI() {
 }
 $('fPay').addEventListener('change', insUI); $('fIns').addEventListener('change', insUI);
 function resetForm() {
+  const d = (UI.editing ? dateBeforeEdit : $('fDate').value) || today(); // after an edit, back to the date from before it
   UI.editing = null; $('formTitle').textContent = 'سجّل حالة'; $('fSave').textContent = 'سجّل'; $('fCancel').hidden = true;
-  const d = $('fDate').value || today(); $('f').reset(); $('fDate').value = d; insUI();
+  $('f').reset(); $('fDate').value = d; insUI();
 }
 $('fCancel').onclick = resetForm;
 $('f').addEventListener('submit', ev => {
@@ -508,7 +521,7 @@ $('list').addEventListener('click', ev => {
   if (ed) startEdit(DB.entries[ed.dataset.edit]);
   if (del) {
     const id = del.dataset.del;
-    if (UI.armed === id) { UI.armed = null; store.dropEntry(id); toast('انحذفت'); }
+    if (UI.armed === id) { UI.armed = null; if (UI.editing === id) resetForm(); store.dropEntry(id); toast('انحذفت'); }
     else { UI.armed = id; renderMonth(); setTimeout(() => { if (UI.armed === id) { UI.armed = null; renderMonth(); } }, 4000); }
   }
 });
@@ -531,10 +544,10 @@ $('gT').addEventListener('input', () => {
   if (v > 0) gTimer = setTimeout(() => { gTimer = null; store.putMeta({ settings: { dailyTarget: v } }); }, 800);
   renderMonth();
 });
-let cT = null;
+const cT = {}; // typed clinic numbers not saved yet, one timer each
 for (const [id, k] of [['cTotal', 'clinicTotal'], ['cLab', 'clinicLab']]) $(id).addEventListener('input', () => {
-  clearTimeout(cT); const ym = UI.month;
-  cT = setTimeout(() => store.putMeta({ months: { [ym]: { [k]: L.num($(id).value) } } }), 800);
+  clearTimeout(cT[k]); const ym = L.periodKey(UI.month), v = L.num($(id).value);
+  cT[k] = setTimeout(() => { cT[k] = null; store.putMeta({ months: { [ym]: { [k]: v } } }); }, 800);
 });
 for (const id of ['scG', 'scL', 'gwP', 'gwL']) $(id).addEventListener('input', renderSc);
 

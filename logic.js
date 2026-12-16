@@ -12,6 +12,8 @@
 export const DEF = { target: 20000, percent: 30, salary: 5000, estPct: 5, labPfm: 80, labZr: 150, dailyTarget: 22000 };
 
 export const num = v => (v === null || v === undefined || v === '' || isNaN(Number(v))) ? null : Number(v);
+// Fils-exact sums: 0.1 + 0.2 style leftovers must not push a total over the target.
+export const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
 export const settingsOf = s => {
   const o = Object.assign({}, DEF);
   for (const k in DEF) if (s && num(s[k]) !== null) o[k] = num(s[k]);
@@ -58,7 +60,7 @@ export function calcMonth(entries, ym, s) {
   const frac = {};
   for (const { e, amt } of items) {
     const before = gross;
-    gross += amt;
+    gross = r2(gross + amt);
     if (isIns(e)) { insIn += amt; insInCases++; }
     const above = Math.max(0, gross - Math.max(before, s.target));
     const f = amt > 0 ? above / amt : 0;
@@ -77,6 +79,7 @@ export function calcMonth(entries, ym, s) {
 }
 
 // "How much a day to reach <target>?"  from = first day still to work (YYYY-MM-DD), ym = any month of the pay period.
+// The caller passes today: today counts until it is over, so every case recorded today lowers the number at once.
 // One day off a week, not a fixed weekday, so work days = calendar days x 6/7. null = the period is over.
 export function dailyNeed(target, gross, from, ym) {
   const last = periodMonths(ym).slice(-1)[0], [y, m] = last.split('-').map(Number), [fy, fm, fd] = from.split('-').map(Number);
@@ -84,6 +87,13 @@ export function dailyNeed(target, gross, from, ym) {
   if (cal < 1) return null;
   const workDays = Math.max(1, Math.round(cal * 6 / 7)), left = Math.max(0, target - gross);
   return { workDays, left, perDay: left / workDays };
+}
+
+// Clinic total / lab typed for a pay period: one value for all its months (older data may sit under its first month).
+export function clinicVal(months, ym, k) {
+  const key = periodKey(ym);
+  for (const m of [key, ...periodMonths(ym).filter(x => x !== key)]) if (months && months[m] && k in months[m]) return num(months[m][k]);
+  return null;
 }
 
 // All insurance still waiting for the insurer, oldest first.
